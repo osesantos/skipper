@@ -14,7 +14,8 @@ import (
 )
 
 const (
-	titlePullRequest = "Pull Request"
+	titlePullRequest       = "Pull Request"
+	titleOtherPullRequests = "Other PRs"
 
 	labelRepository = "Repository"
 	labelBranch     = "Branch"
@@ -38,6 +39,9 @@ func (m Model) renderContent(width, height int) string {
 	sections := [][]string{m.renderRepositorySection(width)}
 	if pr := m.renderPRSection(width); pr != nil {
 		sections = append(sections, pr)
+	}
+	if others := m.renderOtherPRsSection(width); others != nil {
+		sections = append(sections, others)
 	}
 	return strings.Join(slices.Concat(sections...), "\n")
 }
@@ -137,6 +141,26 @@ func (m Model) renderPRSection(width int) []string {
 
 	if commentsValue := components.PRCommentsLine(*s, g, pr.PR.Comments); commentsValue != "" {
 		rows = append(rows, twoColumnRow(s, labelComments, commentsValue))
+	}
+	return append(rows, "")
+}
+
+// renderOtherPRsSection lists the session's PRs besides the primary one, one row
+// each; nil when the session has a single PR.
+func (m Model) renderOtherPRsSection(width int) []string {
+	status, ok := m.prCache[m.session.ID]
+	if !ok || len(status.PRs) < 2 {
+		return nil
+	}
+	s := &m.styles.SessionDetails
+	rows := sectionHeader(s, titleOtherPullRequests, width)
+	for _, pr := range status.PRs {
+		if pr.URL == status.PR.URL && pr.Number == status.PR.Number {
+			continue
+		}
+		state := components.PRStateStyle(*s, pr.State).Render(components.PRStateGlyph(m.styles.Glyphs, pr.State))
+		text := fmt.Sprintf("#%d  %s  %s", pr.Number, pr.Repo, pr.Title)
+		rows = append(rows, ansi.Truncate(state+" "+s.Value.Render(text), width, "…"))
 	}
 	return append(rows, "")
 }

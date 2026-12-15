@@ -39,3 +39,4 @@ packages:
       AgentStatusDetectorRegistry:
       SwarmBoardRepository:
       SwarmDescriptorWriter:
+      AgentTranscriptPort:

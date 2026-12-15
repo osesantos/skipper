@@ -166,6 +166,18 @@ tmux panes do not survive a reboot; session rows, worktrees and Claude's transcr
 - **The `||` fallback** catches an unknown ID, an empty `--continue` and a cleaned-up transcript (all exit 1). Claude deletes transcripts after `cleanupPeriodDays`, 30 by default.
 - OpenCode and unknown agents are untouched.
 
+#### How a session's PRs are found
+
+A session can open several PRs, in any repository, so the PR is not guessed from a branch any more. The per-minute `pr-status-refresh` job (`fanOutPRFetches` in `cmd/skipper/main.go`) asks, per session:
+
+1. **A review session** shows only the PR it reviews (`ReviewPR`, by number).
+2. **Saved PRs.** `SessionService.TrackPullRequests` reads each agent's Claude transcript (`claude.TranscriptReader`, `AgentConversationID`), subagent transcripts included, and appends new URLs to `Session.PullRequestURLs`. Only a Bash `gh pr create` call whose result is not an error counts, and the URL taken is the last one it printed: transcripts are full of PRs the agent merely read. The reader keeps a byte offset per file, so a poll reads only what was appended.
+3. **Fallback:** nothing saved and the session has its own worktree → `gh pr view <branch>`. A project session never falls back: its checkout's branch belongs to every session in the project, which is how sessions used to show each other's PR.
+
+Saved PRs are fetched by URL through `PullRequestService.GetByURL`; a merged or closed one is fetched once per run, then answered from memory. `PRStatusUpdatedMsg.PRs` carries all of them and `PR` is `domain.PrimaryPullRequest` (the last open or draft, else the last). Everything that predates the list — the PR tab, the `:pr` page, `o`, review reaping, the 📤/✅ overlay — reads `PR` only; the session details card lists the rest under `Other PRs`. The `:pr` page fetches by URL too, so a primary PR in another repository opens.
+
+Only resumable Claude sessions have a transcript Skipper can find. OpenCode and older Claude sessions rely on the fallback, and a PR opened before a transcript was cleaned up (`cleanupPeriodDays`, 30 by default) is never found.
+
 #### Why `SwarmService` splits posting from nudging
 
 Agent CLIs do not loop — they finish a turn and idle at their prompt — so nothing would ever make agent 3 read what agent 2 wrote. Skipper has to poke them by typing into their tmux panes.
@@ -321,7 +333,7 @@ Implements both `SwarmBoardRepository` and `SwarmDescriptorWriter` over a per-se
 - A malformed or partially-written line is **skipped with a warning**, never quarantined or deleted. This is a deliberate reading of SEC-06: a torn append must not cost the operator the rest of the conversation.
 
 ### `internal/adapters/secondary/claude`
-Implements `MateAgentPort`. Invokes `claude -p <prompt>` as a subprocess.
+Implements `MateAgentPort`. Invokes `claude -p <prompt>` as a subprocess. `TranscriptReader` implements `AgentTranscriptPort` over `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR/projects`); see *How a session's PRs are found*.
 - `Chat`: parses `<action>{...}</action>` fence for structured actions; uses `mateRequestTimeout = 60s` because LLM calls routinely exceed 30s
 
 ---

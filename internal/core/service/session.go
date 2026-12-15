@@ -27,6 +27,7 @@ type SessionService struct {
 	board           domain.SwarmBoardRepository
 	reviews         domain.ReviewSettingsRepository
 	triage          domain.TriageSettingsRepository
+	transcripts     domain.AgentTranscriptPort
 	pathsResolver   paths.Resolver
 	defaultLauncher domain.Launcher
 	editorCommand   string
@@ -39,7 +40,8 @@ type SessionService struct {
 // "nvim" when empty. board is used only to purge a swarm session's message
 // board during teardown — the swarm use-cases themselves live in SwarmService.
 // reviews and triage record a deleted review or triage session's PR or issue as
-// handled, so the next inbox poll does not open it again.
+// handled, so the next inbox poll does not open it again. transcripts finds the
+// PRs a session's agents opened.
 func NewSessionService(
 	repo domain.SessionRepository,
 	projects domain.ProjectRepository,
@@ -48,6 +50,7 @@ func NewSessionService(
 	board domain.SwarmBoardRepository,
 	reviews domain.ReviewSettingsRepository,
 	triage domain.TriageSettingsRepository,
+	transcripts domain.AgentTranscriptPort,
 	resolver paths.Resolver,
 	defaultLauncher domain.Launcher,
 	editorCommand string,
@@ -61,6 +64,7 @@ func NewSessionService(
 		board:           board,
 		reviews:         reviews,
 		triage:          triage,
+		transcripts:     transcripts,
 		pathsResolver:   resolver,
 		defaultLauncher: defaultLauncher,
 		editorCommand:   editorCommand,
@@ -708,6 +712,48 @@ func (s *SessionService) ReviewBranch(ctx context.Context, req ReviewBranchReque
 		return ReviewBranchResponse{}, nil
 	}
 	return ReviewBranchResponse{Branch: branch}, nil
+}
+
+// --- TrackPullRequests ---
+
+type TrackPullRequestsRequest struct {
+	SessionID uuid.UUID
+}
+
+type TrackPullRequestsResponse struct {
+	// URLs are every PR the session's agents opened, oldest first.
+	URLs []string
+}
+
+// TrackPullRequests saves the PRs the session's agents opened since the last
+// call, read from their transcripts, and returns all the session's PRs. Only
+// resumable sessions have a known transcript; others keep what is saved.
+func (s *SessionService) TrackPullRequests(ctx context.Context, req TrackPullRequestsRequest) (TrackPullRequestsResponse, error) {
+	sess, err := s.repo.Get(ctx, req.SessionID)
+	if err != nil {
+		return TrackPullRequestsResponse{}, fmt.Errorf("get session: %w", err)
+	}
+	if !sess.ResumableAgents {
+		return TrackPullRequestsResponse{URLs: sess.PullRequestURLs}, nil
+	}
+	var found []string
+	for index := 1; index <= sess.AgentCount(); index++ {
+		urls, err := s.transcripts.CreatedPullRequests(ctx, sess.AgentConversationID(index))
+		if err != nil {
+			return TrackPullRequestsResponse{}, fmt.Errorf("read agent %d transcript: %w", index, err)
+		}
+		found = append(found, urls...)
+	}
+	updated, changed := sess.WithPullRequests(found)
+	if !changed {
+		return TrackPullRequestsResponse{URLs: sess.PullRequestURLs}, nil
+	}
+	if err := s.repo.Save(ctx, updated); err != nil {
+		return TrackPullRequestsResponse{}, fmt.Errorf("save session pull requests: %w", err)
+	}
+	s.logger.InfoContext(ctx, "session pull requests tracked", "id", sess.ID, "name", sess.Name,
+		"new", len(updated.PullRequestURLs)-len(sess.PullRequestURLs), "total", len(updated.PullRequestURLs))
+	return TrackPullRequestsResponse{URLs: updated.PullRequestURLs}, nil
 }
 
 // --- Reorder ---

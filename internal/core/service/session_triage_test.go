@@ -137,7 +137,7 @@ func TestSessionService_Delete_TriageSession_MarksTheIssueHandled(t *testing.T) 
 	triage.EXPECT().MarkHandled(mock.Anything, "RDODCF-7").Return(nil).Once()
 
 	launcher, _ := domain.NewLauncher("OpenCode", "opencode", domain.AgentTypeOpenCode)
-	svc := NewSessionService(repo, projects, tmux, git, noopBoard{}, noopReviews{}, triage, paths.NewResolver(""), launcher, "nvim", testLogger())
+	svc := NewSessionService(repo, projects, tmux, git, noopBoard{}, noopReviews{}, triage, noopTranscripts{}, paths.NewResolver(""), launcher, "nvim", testLogger())
 	if _, err := svc.Delete(context.Background(), DeleteSessionRequest{ID: sess.ID}); err != nil {
 		t.Fatalf("Delete() error = %v", err)
 	}

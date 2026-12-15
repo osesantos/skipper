@@ -1174,16 +1174,28 @@ func (m Model) repoPathForSession(sessID uuid.UUID) (string, bool) {
 
 func (m Model) fetchPullRequestDetailsCmd() tea.Cmd {
 	svc := m.prService
-	sessID, repoPath, number := m.prPageSessionID, m.prPageRepoPath, m.prPage.PullRequest().Number
+	sessID, repoPath, selector := m.prPageSessionID, m.prPageRepoPath, pullRequestSelector(m.prPage.PullRequest())
 	return shared.RequestWithTimeout(pullRequestDetailsTimeout,
 		func(ctx context.Context) (domain.PullRequestDetails, error) {
-			resp, err := svc.GetDetails(ctx, service.GetPullRequestDetailsRequest{RepoPath: repoPath, Number: number})
+			resp, err := svc.GetDetails(ctx, service.GetPullRequestDetailsRequest{RepoPath: repoPath, Selector: selector})
 			return resp.Details, err
 		},
 		func(details domain.PullRequestDetails, err error) tea.Msg {
 			return shared.PullRequestDetailsLoadedMsg{SessionID: sessID, Details: details, Err: err}
 		},
 	)
+}
+
+// pullRequestSelector prefers the URL, which gh resolves from any directory, so
+// a PR in another repository still opens.
+func pullRequestSelector(pr domain.PullRequest) string {
+	if pr.URL != "" {
+		return pr.URL
+	}
+	if pr.Number > 0 {
+		return strconv.Itoa(pr.Number)
+	}
+	return ""
 }
 
 func (m *Model) refetchPullRequestCmd() tea.Cmd {

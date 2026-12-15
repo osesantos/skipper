@@ -245,10 +245,10 @@ func TestPullRequestService_GetDetails_HappyPath(t *testing.T) {
 		Diff:        "diff --git a/main.go b/main.go\n",
 		Threads:     []domain.PRReviewThread{{Path: "main.go", Line: 4, Authors: []string{"ana"}}},
 	}
-	port.EXPECT().GetDetails(mock.Anything, "/repo", 535).Return(want, nil).Once()
+	port.EXPECT().GetDetails(mock.Anything, "/repo", "https://github.com/acme/scheduler/pull/535").Return(want, nil).Once()
 
 	svc := NewPullRequestService(port, noSettings(t), testLogger())
-	resp, err := svc.GetDetails(context.Background(), GetPullRequestDetailsRequest{RepoPath: "/repo", Number: 535})
+	resp, err := svc.GetDetails(context.Background(), GetPullRequestDetailsRequest{RepoPath: "/repo", Selector: "https://github.com/acme/scheduler/pull/535"})
 
 	if err != nil {
 		t.Fatalf("GetDetails() error = %v", err)
@@ -258,24 +258,24 @@ func TestPullRequestService_GetDetails_HappyPath(t *testing.T) {
 	}
 }
 
-func TestPullRequestService_GetDetails_InvalidNumber_ReturnsSentinelWithoutCallingPort(t *testing.T) {
+func TestPullRequestService_GetDetails_NoSelector_ReturnsSentinelWithoutCallingPort(t *testing.T) {
 	port := mocks.NewMockPullRequestPort(t)
 	svc := NewPullRequestService(port, noSettings(t), testLogger())
 
-	_, err := svc.GetDetails(context.Background(), GetPullRequestDetailsRequest{RepoPath: "/repo", Number: 0})
+	_, err := svc.GetDetails(context.Background(), GetPullRequestDetailsRequest{RepoPath: "/repo"})
 
-	if !errors.Is(err, domain.ErrPullRequestInvalidNumber) {
-		t.Fatalf("GetDetails() error = %v, want ErrPullRequestInvalidNumber", err)
+	if !errors.Is(err, domain.ErrPullRequestNotFound) {
+		t.Fatalf("GetDetails() error = %v, want ErrPullRequestNotFound", err)
 	}
 }
 
 func TestPullRequestService_GetDetails_PortError_IsWrapped(t *testing.T) {
 	port := mocks.NewMockPullRequestPort(t)
 	boom := errors.New("gh exit 1")
-	port.EXPECT().GetDetails(mock.Anything, "/repo", 7).Return(domain.PullRequestDetails{}, boom).Once()
+	port.EXPECT().GetDetails(mock.Anything, "/repo", "7").Return(domain.PullRequestDetails{}, boom).Once()
 
 	svc := NewPullRequestService(port, noSettings(t), testLogger())
-	_, err := svc.GetDetails(context.Background(), GetPullRequestDetailsRequest{RepoPath: "/repo", Number: 7})
+	_, err := svc.GetDetails(context.Background(), GetPullRequestDetailsRequest{RepoPath: "/repo", Selector: "7"})
 
 	if !errors.Is(err, boom) {
 		t.Fatalf("GetDetails() error = %v, want it to wrap %v", err, boom)
@@ -287,14 +287,43 @@ func TestPullRequestService_GetDetails_PortError_IsWrapped(t *testing.T) {
 
 func TestPullRequestService_GetDetails_ContextCancelled_PropagatesCancellation(t *testing.T) {
 	port := mocks.NewMockPullRequestPort(t)
-	port.EXPECT().GetDetails(mock.Anything, "/repo", 7).Return(domain.PullRequestDetails{}, context.Canceled).Once()
+	port.EXPECT().GetDetails(mock.Anything, "/repo", "7").Return(domain.PullRequestDetails{}, context.Canceled).Once()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
 	svc := NewPullRequestService(port, noSettings(t), testLogger())
-	_, err := svc.GetDetails(ctx, GetPullRequestDetailsRequest{RepoPath: "/repo", Number: 7})
+	_, err := svc.GetDetails(ctx, GetPullRequestDetailsRequest{RepoPath: "/repo", Selector: "7"})
 
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("GetDetails() error = %v, want context.Canceled", err)
+	}
+}
+
+func TestPullRequestService_GetByURL_FinishedPullRequestIsFetchedOnce(t *testing.T) {
+	const url = "https://github.com/acme/api/pull/3"
+	port := mocks.NewMockPullRequestPort(t)
+	merged, _ := domain.NewPullRequest(3, "done", "feat/x", domain.PRStateMerged)
+	port.EXPECT().GetForBranch(mock.Anything, "/repo", url).Return(merged, nil).Once()
+	svc := NewPullRequestService(port, noSettings(t), testLogger())
+
+	for range 2 {
+		resp, err := svc.GetByURL(context.Background(), GetPullRequestByURLRequest{RepoPath: "/repo", URL: url})
+		if err != nil || resp.PullRequest.Number != 3 {
+			t.Fatalf("GetByURL() = %+v, %v; want #3", resp.PullRequest, err)
+		}
+	}
+}
+
+func TestPullRequestService_GetByURL_OpenPullRequestIsFetchedEveryTime(t *testing.T) {
+	const url = "https://github.com/acme/api/pull/4"
+	port := mocks.NewMockPullRequestPort(t)
+	open, _ := domain.NewPullRequest(4, "wip", "feat/y", domain.PRStateOpen)
+	port.EXPECT().GetForBranch(mock.Anything, "/repo", url).Return(open, nil).Twice()
+	svc := NewPullRequestService(port, noSettings(t), testLogger())
+
+	for range 2 {
+		if _, err := svc.GetByURL(context.Background(), GetPullRequestByURLRequest{RepoPath: "/repo", URL: url}); err != nil {
+			t.Fatalf("GetByURL() error = %v", err)
+		}
 	}
 }

@@ -544,7 +544,7 @@ func newSessionServiceWithRepo(t *testing.T) (service.SessionService, *mocks.Moc
 	tmux := mocks.NewMockTmuxAdapter(t)
 	git := mocks.NewMockGitAdapter(t)
 	defaultLauncher, _ := domain.NewLauncher("OpenCode", "opencode", domain.AgentTypeOpenCode)
-	return *service.NewSessionService(repo, projects, tmux, git, swarmboard.New(paths.NewResolver(""), slog.Default()), mocks.NewMockReviewSettingsRepository(t), mocks.NewMockTriageSettingsRepository(t), paths.NewResolver(""), defaultLauncher, "nvim", slog.Default()), repo
+	return *service.NewSessionService(repo, projects, tmux, git, swarmboard.New(paths.NewResolver(""), slog.Default()), mocks.NewMockReviewSettingsRepository(t), mocks.NewMockTriageSettingsRepository(t), mocks.NewMockAgentTranscriptPort(t), paths.NewResolver(""), defaultLauncher, "nvim", slog.Default()), repo
 }
 
 func keyPress(value string) tea.KeyPressMsg {

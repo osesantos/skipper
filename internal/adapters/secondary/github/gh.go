@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"os/exec"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -300,8 +299,7 @@ func (a *Adapter) queryPullRequest(ctx context.Context, repoPath string, pr doma
 // GetDetails runs three gh commands in repoPath: the PR with its files, the
 // unified diff, and the conversation query. The conversation is best-effort,
 // like the per-minute review status: the page is still useful without it.
-func (a *Adapter) GetDetails(ctx context.Context, repoPath string, number int) (domain.PullRequestDetails, error) {
-	sel := strconv.Itoa(number)
+func (a *Adapter) GetDetails(ctx context.Context, repoPath, sel string) (domain.PullRequestDetails, error) {
 	stdout, stderr, err := a.cmd.Run(ctx, repoPath, "pr", "view", sel, "--json", prDetailsJSONFields)
 	if err != nil {
 		return domain.PullRequestDetails{}, fmt.Errorf("gh pr view %s: %w (stderr: %s)", sel, err, strings.TrimSpace(string(stderr)))
@@ -327,12 +325,12 @@ func (a *Adapter) GetDetails(ctx context.Context, repoPath string, number int) (
 
 	data, err := a.queryPullRequest(ctx, repoPath, pr, pullRequestDetailsQuery)
 	if err != nil {
-		a.logger.WarnContext(ctx, "fetch pr conversation", "pr", number, "err", err)
+		a.logger.WarnContext(ctx, "fetch pr conversation", "pr", sel, "err", err)
 		return details, nil
 	}
 	var conv ghThreadsJSON
 	if err := json.Unmarshal(data, &conv); err != nil {
-		a.logger.WarnContext(ctx, "decode pr conversation", "pr", number, "err", err)
+		a.logger.WarnContext(ctx, "decode pr conversation", "pr", sel, "err", err)
 		return details, nil
 	}
 	details.Conversation = parseConversation(conv.Data.Repository.PullRequest)
@@ -554,6 +552,9 @@ func fromGHJSON(raw ghPRJSON) (domain.PullRequest, error) {
 		return domain.PullRequest{}, err
 	}
 	pr.URL = raw.URL
+	if owner, repo, err := ownerRepoFromURL(raw.URL); err == nil {
+		pr.Repo = owner + "/" + repo
+	}
 	pr.Author = raw.Author.Login
 	pr.Body = raw.Body
 	pr.BaseBranch = raw.BaseRefName

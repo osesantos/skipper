@@ -231,6 +231,20 @@ type PullRequestRef struct {
 
 func (p PullRequest) Ref() PullRequestRef { return PullRequestRef{Repo: p.Repo, Number: p.Number} }
 
+// PrimaryPullRequest is the PR a session's PR tab and page show: the last open
+// or draft one in prs, else the last one; zero when prs is empty.
+func PrimaryPullRequest(prs []PullRequest) PullRequest {
+	for _, pr := range slices.Backward(prs) {
+		if pr.State == PRStateOpen || pr.State == PRStateDraft {
+			return pr
+		}
+	}
+	if len(prs) == 0 {
+		return PullRequest{}
+	}
+	return prs[len(prs)-1]
+}
+
 // RepoName is the repository name without its owner, which is how a registered
 // Project is named when it was cloned under its GitHub name.
 func (p PullRequest) RepoName() string {
@@ -369,8 +383,8 @@ type PullRequestPort interface {
 	// OpenInBrowser opens the PR page in the operator's default browser.
 	OpenInBrowser(ctx context.Context, prURL string) error
 	// GetDetails fetches what the PR page shows (files, diff, conversation,
-	// review threads) for the PR number, run from repoPath.
-	GetDetails(ctx context.Context, repoPath string, number int) (PullRequestDetails, error)
+	// review threads) for a selector `gh pr view` understands, run from repoPath.
+	GetDetails(ctx context.Context, repoPath, selector string) (PullRequestDetails, error)
 }
 
 // ReviewSettings is what the operator decided about the inbox, kept across

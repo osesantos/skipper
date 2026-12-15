@@ -500,7 +500,7 @@ func detailsCommander(t *testing.T) *fakeCommander {
 }
 
 func TestAdapter_GetDetails_ParsesFilesDiffConversationAndThreads(t *testing.T) {
-	d, err := NewWithCommander(detailsCommander(t), testLogger()).GetDetails(context.Background(), "/repo", 535)
+	d, err := NewWithCommander(detailsCommander(t), testLogger()).GetDetails(context.Background(), "/repo", "535")
 	if err != nil {
 		t.Fatalf("GetDetails() error = %v", err)
 	}
@@ -559,7 +559,7 @@ func TestAdapter_GetDetails_ParsesFilesDiffConversationAndThreads(t *testing.T) 
 
 func TestAdapter_GetDetails_PassesNumberAndRepoPathToGH(t *testing.T) {
 	cmd := detailsCommander(t)
-	if _, err := NewWithCommander(cmd, testLogger()).GetDetails(context.Background(), "/repo/path", 535); err != nil {
+	if _, err := NewWithCommander(cmd, testLogger()).GetDetails(context.Background(), "/repo/path", "535"); err != nil {
 		t.Fatalf("GetDetails() error = %v", err)
 	}
 	if len(cmd.calls) != 3 {
@@ -587,7 +587,7 @@ func TestAdapter_GetDetails_GraphQLFails_StillReturnsDetails(t *testing.T) {
 		{stdout: readFixture(t, "pr_details.diff")},
 		{err: errors.New("graphql down")},
 	}}
-	d, err := NewWithCommander(cmd, testLogger()).GetDetails(context.Background(), "/repo", 535)
+	d, err := NewWithCommander(cmd, testLogger()).GetDetails(context.Background(), "/repo", "535")
 	if err != nil {
 		t.Fatalf("GetDetails() error = %v, want nil", err)
 	}
@@ -601,7 +601,17 @@ func TestAdapter_GetDetails_DiffFails_IsAnError(t *testing.T) {
 		{stdout: readFixture(t, "pr_details.json")},
 		{stderr: []byte("HTTP 502"), err: errors.New("exit 1")},
 	}}
-	if _, err := NewWithCommander(cmd, testLogger()).GetDetails(context.Background(), "/repo", 535); err == nil || !strings.Contains(err.Error(), "502") {
+	if _, err := NewWithCommander(cmd, testLogger()).GetDetails(context.Background(), "/repo", "535"); err == nil || !strings.Contains(err.Error(), "502") {
 		t.Fatalf("GetDetails() error = %v, want the gh stderr wrapped", err)
+	}
+}
+
+func TestParseGHJSON_RepoComesFromTheURL(t *testing.T) {
+	pr, err := parseGHJSON([]byte(`{"number":7,"title":"t","state":"OPEN","headRefName":"b","url":"https://github.com/acme/scheduler/pull/7"}`))
+	if err != nil {
+		t.Fatalf("parseGHJSON() error = %v", err)
+	}
+	if pr.Repo != "acme/scheduler" {
+		t.Fatalf("Repo = %q, want acme/scheduler", pr.Repo)
 	}
 }

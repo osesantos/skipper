@@ -39,8 +39,8 @@ func (_m *MockPullRequestPort) EXPECT() *MockPullRequestPort_Expecter {
 }
 
 // GetDetails provides a mock function for the type MockPullRequestPort
-func (_mock *MockPullRequestPort) GetDetails(ctx context.Context, repoPath string, number int) (domain.PullRequestDetails, error) {
-	ret := _mock.Called(ctx, repoPath, number)
+func (_mock *MockPullRequestPort) GetDetails(ctx context.Context, repoPath string, selector string) (domain.PullRequestDetails, error) {
+	ret := _mock.Called(ctx, repoPath, selector)
 
 	if len(ret) == 0 {
 		panic("no return value specified for GetDetails")
@@ -48,16 +48,16 @@ func (_mock *MockPullRequestPort) GetDetails(ctx context.Context, repoPath strin
 
 	var r0 domain.PullRequestDetails
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int) (domain.PullRequestDetails, error)); ok {
-		return returnFunc(ctx, repoPath, number)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string) (domain.PullRequestDetails, error)); ok {
+		return returnFunc(ctx, repoPath, selector)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int) domain.PullRequestDetails); ok {
-		r0 = returnFunc(ctx, repoPath, number)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string) domain.PullRequestDetails); ok {
+		r0 = returnFunc(ctx, repoPath, selector)
 	} else {
 		r0 = ret.Get(0).(domain.PullRequestDetails)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, string, int) error); ok {
-		r1 = returnFunc(ctx, repoPath, number)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, string) error); ok {
+		r1 = returnFunc(ctx, repoPath, selector)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -72,12 +72,12 @@ type MockPullRequestPort_GetDetails_Call struct {
 // GetDetails is a helper method to define mock.On call
 //   - ctx context.Context
 //   - repoPath string
-//   - number int
-func (_e *MockPullRequestPort_Expecter) GetDetails(ctx interface{}, repoPath interface{}, number interface{}) *MockPullRequestPort_GetDetails_Call {
-	return &MockPullRequestPort_GetDetails_Call{Call: _e.mock.On("GetDetails", ctx, repoPath, number)}
+//   - selector string
+func (_e *MockPullRequestPort_Expecter) GetDetails(ctx interface{}, repoPath interface{}, selector interface{}) *MockPullRequestPort_GetDetails_Call {
+	return &MockPullRequestPort_GetDetails_Call{Call: _e.mock.On("GetDetails", ctx, repoPath, selector)}
 }
 
-func (_c *MockPullRequestPort_GetDetails_Call) Run(run func(ctx context.Context, repoPath string, number int)) *MockPullRequestPort_GetDetails_Call {
+func (_c *MockPullRequestPort_GetDetails_Call) Run(run func(ctx context.Context, repoPath string, selector string)) *MockPullRequestPort_GetDetails_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -87,9 +87,9 @@ func (_c *MockPullRequestPort_GetDetails_Call) Run(run func(ctx context.Context,
 		if args[1] != nil {
 			arg1 = args[1].(string)
 		}
-		var arg2 int
+		var arg2 string
 		if args[2] != nil {
-			arg2 = args[2].(int)
+			arg2 = args[2].(string)
 		}
 		run(
 			arg0,
@@ -105,7 +105,7 @@ func (_c *MockPullRequestPort_GetDetails_Call) Return(pullRequestDetails domain.
 	return _c
 }
 
-func (_c *MockPullRequestPort_GetDetails_Call) RunAndReturn(run func(ctx context.Context, repoPath string, number int) (domain.PullRequestDetails, error)) *MockPullRequestPort_GetDetails_Call {
+func (_c *MockPullRequestPort_GetDetails_Call) RunAndReturn(run func(ctx context.Context, repoPath string, selector string) (domain.PullRequestDetails, error)) *MockPullRequestPort_GetDetails_Call {
 	_c.Call.Return(run)
 	return _c
 }

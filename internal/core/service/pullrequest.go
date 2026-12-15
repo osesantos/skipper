@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"sync"
 
 	"github.com/osesantos/skipper/internal/core/domain"
 )
@@ -14,10 +15,14 @@ type PullRequestService struct {
 	port     domain.PullRequestPort
 	settings domain.ReviewSettingsRepository
 	logger   *slog.Logger
+
+	// finished holds merged or closed PRs by URL. A pointer, because the TUI
+	// copies the service by value.
+	finished *sync.Map
 }
 
 func NewPullRequestService(port domain.PullRequestPort, settings domain.ReviewSettingsRepository, logger *slog.Logger) *PullRequestService {
-	return &PullRequestService{port: port, settings: settings, logger: logger}
+	return &PullRequestService{port: port, settings: settings, logger: logger, finished: &sync.Map{}}
 }
 
 type GetPullRequestForBranchRequest struct {
@@ -40,26 +45,53 @@ func (s *PullRequestService) GetForBranch(ctx context.Context, req GetPullReques
 	return GetPullRequestForBranchResponse{PullRequest: pr}, nil
 }
 
+type GetPullRequestByURLRequest struct {
+	RepoPath string
+	URL      string
+}
+
+type GetPullRequestByURLResponse struct {
+	PullRequest domain.PullRequest
+}
+
+// GetByURL fetches a PR a session saved. A merged or closed PR cannot change
+// any more, so it is fetched once per run and answered from memory after that.
+func (s *PullRequestService) GetByURL(ctx context.Context, req GetPullRequestByURLRequest) (GetPullRequestByURLResponse, error) {
+	if pr, ok := s.finished.Load(req.URL); ok {
+		return GetPullRequestByURLResponse{PullRequest: pr.(domain.PullRequest)}, nil
+	}
+	pr, err := s.port.GetForBranch(ctx, req.RepoPath, req.URL)
+	if err != nil {
+		return GetPullRequestByURLResponse{}, fmt.Errorf("fetch pull request %s: %w", req.URL, err)
+	}
+	if pr.State == domain.PRStateMerged || pr.State == domain.PRStateClosed {
+		s.finished.Store(req.URL, pr)
+	}
+	return GetPullRequestByURLResponse{PullRequest: pr}, nil
+}
+
 type GetPullRequestDetailsRequest struct {
 	RepoPath string
-	Number   int
+	// Selector is the PR URL, or its number in RepoPath.
+	Selector string
 }
 
 type GetPullRequestDetailsResponse struct {
 	Details domain.PullRequestDetails
 }
 
-// GetDetails fetches what the full-screen PR page shows; the PR number is the
-// selector because review sessions sit on a detached head with no branch.
+// GetDetails fetches what the full-screen PR page shows. The selector is never a
+// branch: review sessions sit on a detached head, and a session's PR may live in
+// another repository.
 func (s *PullRequestService) GetDetails(ctx context.Context, req GetPullRequestDetailsRequest) (GetPullRequestDetailsResponse, error) {
-	if req.Number <= 0 {
-		return GetPullRequestDetailsResponse{}, domain.ErrPullRequestInvalidNumber
+	if req.Selector == "" {
+		return GetPullRequestDetailsResponse{}, domain.ErrPullRequestNotFound
 	}
-	details, err := s.port.GetDetails(ctx, req.RepoPath, req.Number)
+	details, err := s.port.GetDetails(ctx, req.RepoPath, req.Selector)
 	if err != nil {
-		return GetPullRequestDetailsResponse{}, fmt.Errorf("fetch pull request #%d details: %w", req.Number, err)
+		return GetPullRequestDetailsResponse{}, fmt.Errorf("fetch pull request %s details: %w", req.Selector, err)
 	}
-	s.logger.InfoContext(ctx, "pull request details fetched", "pr", req.Number,
+	s.logger.InfoContext(ctx, "pull request details fetched", "pr", req.Selector,
 		"files", len(details.Files), "threads", len(details.Threads), "comments", len(details.Conversation))
 	return GetPullRequestDetailsResponse{Details: details}, nil
 }

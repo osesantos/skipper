@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"time"
 
@@ -105,7 +106,9 @@ func main() {
 
 	swarmBoard := swarmboard.New(resolver, log)
 
-	sessionSvc := service.NewSessionService(store.Sessions(), store.Projects(), tmuxAdapter, gitAdapter, swarmBoard, store.Reviews(), store.Triage(), resolver, defaultLauncher, cfg.EditorCommand, log)
+	transcripts := claudeadapter.NewTranscriptReader(claudeProjectsDir(), log)
+
+	sessionSvc := service.NewSessionService(store.Sessions(), store.Projects(), tmuxAdapter, gitAdapter, swarmBoard, store.Reviews(), store.Triage(), transcripts, resolver, defaultLauncher, cfg.EditorCommand, log)
 	projectSvc := service.NewProjectService(store.Projects(), gitAdapter, log)
 	prSvc := service.NewPullRequestService(githubAdapter, store.Reviews(), log)
 	autoReview, err := prSvc.ResolveAutoReview(context.Background(), service.ResolveAutoReviewRequest{Default: cfg.PullRequests.AutoReview})
@@ -348,31 +351,61 @@ func fanOutPRFetches(sessionSvc *service.SessionService, prSvc *service.PullRequ
 			continue
 		}
 		cmds = append(cmds, shared.Request(
-			func(ctx context.Context) (domain.PullRequest, error) {
-				selector, err := pullRequestSelector(ctx, sessionSvc, sess, project)
-				if err != nil {
-					return domain.PullRequest{}, err
-				}
-				resp, err := prSvc.GetForBranch(ctx, service.GetPullRequestForBranchRequest{
-					RepoPath: project.Path,
-					Branch:   selector,
-				})
-				return resp.PullRequest, err
+			func(ctx context.Context) ([]domain.PullRequest, error) {
+				return sessionPullRequests(ctx, sessionSvc, prSvc, sess, project)
 			},
-			func(pr domain.PullRequest, err error) tea.Msg {
-				return shared.PRStatusUpdatedMsg{SessionID: sess.ID, PR: pr, Err: err}
+			func(prs []domain.PullRequest, err error) tea.Msg {
+				return shared.PRStatusUpdatedMsg{SessionID: sess.ID, PR: domain.PrimaryPullRequest(prs), PRs: prs, Err: err}
 			},
 		))
 	}
 	return cmds
 }
 
+// sessionPullRequests fetches the PRs a session's agents opened. A review
+// session only ever shows the PR it reviews; a session with none saved falls
+// back to a single lookup by selector.
+func sessionPullRequests(ctx context.Context, sessionSvc *service.SessionService, prSvc *service.PullRequestService, sess domain.Session, project domain.Project) ([]domain.PullRequest, error) {
+	var urls []string
+	if !sess.IsReview() {
+		tracked, err := sessionSvc.TrackPullRequests(ctx, service.TrackPullRequestsRequest{SessionID: sess.ID})
+		if err != nil {
+			return nil, err
+		}
+		urls = tracked.URLs
+	}
+	if len(urls) == 0 {
+		selector, err := pullRequestSelector(ctx, sessionSvc, sess, project)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := prSvc.GetForBranch(ctx, service.GetPullRequestForBranchRequest{RepoPath: project.Path, Branch: selector})
+		if err != nil {
+			return nil, err
+		}
+		return []domain.PullRequest{resp.PullRequest}, nil
+	}
+	prs := make([]domain.PullRequest, 0, len(urls))
+	for _, url := range urls {
+		resp, err := prSvc.GetByURL(ctx, service.GetPullRequestByURLRequest{RepoPath: project.Path, URL: url})
+		if err != nil {
+			return nil, err
+		}
+		prs = append(prs, resp.PullRequest)
+	}
+	return prs, nil
+}
+
 // pullRequestSelector picks what `gh pr view` is asked for: the PR number for a
 // review session (its worktree is a detached head, so there is no branch to
-// resolve), otherwise the session's review branch.
+// resolve), otherwise the branch of the session's own worktree. A project
+// session has none: its checkout's branch belongs to every session in the project.
 func pullRequestSelector(ctx context.Context, sessionSvc *service.SessionService, sess domain.Session, project domain.Project) (string, error) {
 	if sess.IsReview() {
 		return strconv.Itoa(sess.ReviewPR.Number), nil
+	}
+	if !sess.HasWorktree() {
+		return "", domain.ErrPullRequestNotFound
 	}
 	rb, err := sessionSvc.ReviewBranch(ctx, service.ReviewBranchRequest{Session: sess, Project: project})
 	if err != nil {
@@ -382,6 +415,15 @@ func pullRequestSelector(ctx context.Context, sessionSvc *service.SessionService
 		return "", domain.ErrPullRequestNotFound
 	}
 	return rb.Branch, nil
+}
+
+// claudeProjectsDir is where Claude Code keeps its conversation transcripts.
+func claudeProjectsDir() string {
+	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
+		return filepath.Join(dir, "projects")
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".claude", "projects")
 }
 
 type altScreenModel struct {

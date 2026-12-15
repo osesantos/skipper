@@ -296,3 +296,22 @@ func TestDashboard_ReloadOnTheInboxPages_FiresTheJobOnce(t *testing.T) {
 		})
 	}
 }
+
+func TestPullRequestSelector_PrefersTheURL(t *testing.T) {
+	tests := []struct {
+		name string
+		pr   domain.PullRequest
+		want string
+	}{
+		{name: "url", pr: domain.PullRequest{Number: 7, URL: "https://github.com/acme/other/pull/7"}, want: "https://github.com/acme/other/pull/7"},
+		{name: "number only", pr: domain.PullRequest{Number: 7}, want: "7"},
+		{name: "nothing", pr: domain.PullRequest{}, want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := pullRequestSelector(tt.pr); got != tt.want {
+				t.Fatalf("pullRequestSelector() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

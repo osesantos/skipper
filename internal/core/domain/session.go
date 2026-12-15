@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -57,6 +58,8 @@ type Session struct {
 	// ResumableAgents marks sessions whose agents were launched with a derived
 	// conversation ID (AgentConversationID); older sessions decode it as false.
 	ResumableAgents bool `json:",omitempty"`
+	// PullRequestURLs are the PRs the session's agents opened, in the order they were found.
+	PullRequestURLs []string `json:",omitempty"`
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 }
@@ -121,6 +124,22 @@ func (s *Session) AssignReviewTarget(ref PullRequestRef) error {
 	s.ReviewPR = ref
 	s.UpdatedAt = time.Now()
 	return nil
+}
+
+// WithPullRequests returns the session with the urls it has not saved yet
+// appended, and whether any were.
+func (s Session) WithPullRequests(urls []string) (Session, bool) {
+	saved := slices.Clone(s.PullRequestURLs)
+	for _, u := range urls {
+		if !slices.Contains(saved, u) {
+			saved = append(saved, u)
+		}
+	}
+	if len(saved) == len(s.PullRequestURLs) {
+		return s, false
+	}
+	s.PullRequestURLs = saved
+	return s, true
 }
 
 // IsTriage reports whether the session exists to triage a support ticket.

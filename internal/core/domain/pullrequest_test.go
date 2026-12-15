@@ -313,3 +313,25 @@ func TestPullRequest_ViewerVerdict(t *testing.T) {
 		})
 	}
 }
+
+func TestPrimaryPullRequest(t *testing.T) {
+	pr := func(n int, state PRState) PullRequest { return PullRequest{Number: n, State: state} }
+	tests := []struct {
+		name string
+		prs  []PullRequest
+		want int
+	}{
+		{name: "none", prs: nil, want: 0},
+		{name: "one", prs: []PullRequest{pr(1, PRStateMerged)}, want: 1},
+		{name: "newest open wins", prs: []PullRequest{pr(1, PRStateOpen), pr(2, PRStateOpen), pr(3, PRStateMerged)}, want: 2},
+		{name: "draft counts as open", prs: []PullRequest{pr(1, PRStateOpen), pr(2, PRStateDraft), pr(3, PRStateClosed)}, want: 2},
+		{name: "all finished takes the newest", prs: []PullRequest{pr(1, PRStateMerged), pr(2, PRStateClosed)}, want: 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := PrimaryPullRequest(tt.prs).Number; got != tt.want {
+				t.Fatalf("PrimaryPullRequest() = #%d, want #%d", got, tt.want)
+			}
+		})
+	}
+}

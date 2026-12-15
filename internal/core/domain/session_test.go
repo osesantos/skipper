@@ -620,3 +620,30 @@ func TestSession_AssignReviewTarget_Validation(t *testing.T) {
 		})
 	}
 }
+
+func TestSession_WithPullRequests(t *testing.T) {
+	tests := []struct {
+		name        string
+		saved, urls []string
+		want        []string
+		wantChanged bool
+	}{
+		{name: "nothing found", saved: nil, urls: nil, want: nil, wantChanged: false},
+		{name: "first PR", saved: nil, urls: []string{"a"}, want: []string{"a"}, wantChanged: true},
+		{name: "keeps discovery order", saved: []string{"a"}, urls: []string{"b", "c"}, want: []string{"a", "b", "c"}, wantChanged: true},
+		{name: "already saved", saved: []string{"a", "b"}, urls: []string{"b", "a"}, want: []string{"a", "b"}, wantChanged: false},
+		{name: "duplicates in one read", saved: nil, urls: []string{"a", "a"}, want: []string{"a"}, wantChanged: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sess := Session{PullRequestURLs: tt.saved}
+			got, changed := sess.WithPullRequests(tt.urls)
+			if changed != tt.wantChanged || !slices.Equal(got.PullRequestURLs, tt.want) {
+				t.Fatalf("WithPullRequests() = %v, %v; want %v, %v", got.PullRequestURLs, changed, tt.want, tt.wantChanged)
+			}
+			if !slices.Equal(sess.PullRequestURLs, tt.saved) {
+				t.Fatalf("WithPullRequests() changed the receiver to %v", sess.PullRequestURLs)
+			}
+		})
+	}
+}

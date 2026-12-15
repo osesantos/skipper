@@ -247,9 +247,12 @@ type PageCloseMsg struct{}
 // and selects it, as if the operator had navigated there.
 type SessionFocusRequestedMsg struct{ SessionID uuid.UUID }
 
+// PRStatusUpdatedMsg carries every PR of a session; PR is the primary one the
+// PR tab, the PR page and the review rules use.
 type PRStatusUpdatedMsg struct {
 	SessionID uuid.UUID
 	PR        domain.PullRequest
+	PRs       []domain.PullRequest
 	Err       error
 }
 
