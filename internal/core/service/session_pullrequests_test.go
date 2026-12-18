@@ -101,3 +101,20 @@ func TestSessionService_TrackPullRequests_TranscriptError_IsWrapped(t *testing.T
 		t.Fatalf("TrackPullRequests() error = %v, want it to wrap %v", err, boom)
 	}
 }
+
+func TestSessionService_TrackPullRequests_Worktree_ReadsEveryConversationInIt(t *testing.T) {
+	sess := resumableSession(0)
+	sess.WorktreePath = "/data/worktrees/a1b2"
+	transcripts := mocks.NewMockAgentTranscriptPort(t)
+	transcripts.EXPECT().CreatedPullRequestsIn(mock.Anything, sess.WorktreePath).
+		Return([]string{"https://github.com/acme/api/pull/1", "https://github.com/acme/api/pull/2"}, nil).Once()
+	svc, repo := newTrackingService(t, transcripts)
+	repo.EXPECT().Get(mock.Anything, sess.ID).Return(sess, nil).Once()
+	repo.EXPECT().Save(mock.Anything, mock.Anything).Return(nil).Once()
+
+	resp, err := svc.TrackPullRequests(context.Background(), TrackPullRequestsRequest{SessionID: sess.ID})
+
+	if err != nil || len(resp.URLs) != 2 {
+		t.Fatalf("TrackPullRequests() = %v, %v; want both PRs of the worktree", resp.URLs, err)
+	}
+}

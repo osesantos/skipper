@@ -736,13 +736,9 @@ func (s *SessionService) TrackPullRequests(ctx context.Context, req TrackPullReq
 	if !sess.ResumableAgents {
 		return TrackPullRequestsResponse{URLs: sess.PullRequestURLs}, nil
 	}
-	var found []string
-	for index := 1; index <= sess.AgentCount(); index++ {
-		urls, err := s.transcripts.CreatedPullRequests(ctx, sess.AgentConversationID(index))
-		if err != nil {
-			return TrackPullRequestsResponse{}, fmt.Errorf("read agent %d transcript: %w", index, err)
-		}
-		found = append(found, urls...)
+	found, err := s.createdPullRequests(ctx, sess)
+	if err != nil {
+		return TrackPullRequestsResponse{}, err
 	}
 	updated, changed := sess.WithPullRequests(found)
 	if !changed {
@@ -754,6 +750,29 @@ func (s *SessionService) TrackPullRequests(ctx context.Context, req TrackPullReq
 	s.logger.InfoContext(ctx, "session pull requests tracked", "id", sess.ID, "name", sess.Name,
 		"new", len(updated.PullRequestURLs)-len(sess.PullRequestURLs), "total", len(updated.PullRequestURLs))
 	return TrackPullRequestsResponse{URLs: updated.PullRequestURLs}, nil
+}
+
+// createdPullRequests reads the whole worktree's transcripts for a session that
+// owns its worktree, because /clear or a restart gives the agent a new
+// conversation ID. A project session shares its folder, so only its agents' own
+// conversations count there.
+func (s *SessionService) createdPullRequests(ctx context.Context, sess domain.Session) ([]string, error) {
+	if sess.HasWorktree() {
+		urls, err := s.transcripts.CreatedPullRequestsIn(ctx, sess.WorktreePath)
+		if err != nil {
+			return nil, fmt.Errorf("read worktree transcripts: %w", err)
+		}
+		return urls, nil
+	}
+	var found []string
+	for index := 1; index <= sess.AgentCount(); index++ {
+		urls, err := s.transcripts.CreatedPullRequests(ctx, sess.AgentConversationID(index))
+		if err != nil {
+			return nil, fmt.Errorf("read agent %d transcript: %w", index, err)
+		}
+		found = append(found, urls...)
+	}
+	return found, nil
 }
 
 // --- Reorder ---

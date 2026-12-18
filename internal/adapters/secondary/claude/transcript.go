@@ -62,11 +62,35 @@ func (r *TranscriptReader) CreatedPullRequests(ctx context.Context, conversation
 	if err != nil {
 		return nil, fmt.Errorf("find subagent transcripts %s: %w", id, err)
 	}
+	return r.read(ctx, append(mains, subagents...))
+}
 
+// CreatedPullRequestsIn reads every conversation Claude ran in dir, so a
+// conversation started by /clear or a restart is read too.
+func (r *TranscriptReader) CreatedPullRequestsIn(ctx context.Context, dir string) ([]string, error) {
+	folder := filepath.Join(r.root, projectFolder(dir))
+	mains, err := filepath.Glob(filepath.Join(folder, "*.jsonl"))
+	if err != nil {
+		return nil, fmt.Errorf("find transcripts in %s: %w", dir, err)
+	}
+	subagents, err := filepath.Glob(filepath.Join(folder, "*", "subagents", "*.jsonl"))
+	if err != nil {
+		return nil, fmt.Errorf("find subagent transcripts in %s: %w", dir, err)
+	}
+	return r.read(ctx, append(mains, subagents...))
+}
+
+var nonAlphanumeric = regexp.MustCompile(`[^a-zA-Z0-9]`)
+
+// projectFolder is the folder name Claude keeps a working directory's
+// transcripts under: every character that is not a letter or digit becomes '-'.
+func projectFolder(dir string) string { return nonAlphanumeric.ReplaceAllString(dir, "-") }
+
+func (r *TranscriptReader) read(ctx context.Context, paths []string) ([]string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var urls []string
-	for _, path := range append(mains, subagents...) {
+	for _, path := range paths {
 		cursor, err := r.advance(ctx, path)
 		if err != nil {
 			return nil, err

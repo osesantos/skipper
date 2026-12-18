@@ -123,3 +123,23 @@ func TestRunsPullRequestCreate(t *testing.T) {
 		}
 	}
 }
+
+func TestTranscriptReader_CreatedPullRequestsIn_ReadsEveryConversationOfTheFolder(t *testing.T) {
+	root := t.TempDir()
+	folder := filepath.Join(root, "-Users-me--local-share-skipper-worktrees-a1b2")
+	copyFixture(t, "transcript.jsonl", filepath.Join(folder, uuid.NewString()+".jsonl"))
+	copyFixture(t, "subagent.jsonl", filepath.Join(folder, testConversation.String(), "subagents", "agent-a1.jsonl"))
+	copyFixture(t, "subagent.jsonl", filepath.Join(root, "-Users-me-other", testConversation.String()+".jsonl"))
+
+	got, err := NewTranscriptReader(root, transcriptLogger()).CreatedPullRequestsIn(context.Background(), "/Users/me/.local/share/skipper/worktrees/a1b2")
+
+	if err != nil || len(got) != 3 || !slices.Contains(got, "https://github.com/acme/infra/pull/3") {
+		t.Fatalf("CreatedPullRequestsIn() = %v, %v; want the folder's two conversations only", got, err)
+	}
+}
+
+func TestProjectFolder(t *testing.T) {
+	if got := projectFolder("/Users/jose.dos.santos/.local/share/overseer/worktrees/a65169fb"); got != "-Users-jose-dos-santos--local-share-overseer-worktrees-a65169fb" {
+		t.Fatalf("projectFolder() = %q", got)
+	}
+}

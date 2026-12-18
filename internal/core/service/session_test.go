@@ -111,6 +111,10 @@ func (noopTranscripts) CreatedPullRequests(context.Context, uuid.UUID) ([]string
 	return nil, nil
 }
 
+func (noopTranscripts) CreatedPullRequestsIn(context.Context, string) ([]string, error) {
+	return nil, nil
+}
+
 // noopReviews satisfies the review settings port for tests that never delete a
 // review session.
 type noopReviews struct{}
